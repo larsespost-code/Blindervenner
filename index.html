@@ -478,6 +478,8 @@ body.psheet-open{overflow:hidden}
 .scan-btn{display:block;width:100%;margin-top:10px;font:700 15px var(--fb,inherit);padding:12px 14px;border-radius:var(--r-btn,10px);border:1.5px solid var(--text);background:var(--text);color:var(--bg);cursor:pointer}
 .scan-btn:disabled{opacity:.6}
 .scan-btn-2{background:transparent;color:var(--text)}
+.scan-model{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:.8rem;color:var(--text-dim);margin-top:10px}
+.scan-model .chip-pick{padding:4px 12px;font-size:.8rem}
 .scan-note{font-size:.8rem;color:var(--text-dim);margin-top:6px;text-align:center}
 #cropper .cr-bg{position:fixed;inset:0;z-index:450;background:#111;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top,0px) + 12px) 14px calc(env(safe-area-inset-bottom,0px) + 14px);color:#fff;touch-action:none}
 #cropper .cr-top{display:flex;flex-direction:column;gap:2px;margin-bottom:10px;position:relative;z-index:2;background:#111}
@@ -2052,7 +2054,15 @@ const DIAL = { from:[233,224,214], to:[30,70,57], min:0, max:5, step:0.1, major:
 /* ---- reading the label: the photo goes to the sheet's script, which asks Claude to read it
    (the API key lives only in the script). The answer fills the fields that are still empty. ---- */
 /* What Claude is asked lives here in the app; the sheet's script only adds the key and passes it on. */
-const SCAN_MODEL = 'claude-opus-5-5';
+const SCAN_MODELS = { opus:{ id:'claude-opus-5-5', lbl:'Opus' }, sonnet:{ id:'claude-sonnet-5-5', lbl:'Sonnet' } };
+// Only the test mode can switch model (to compare); real evenings always use Opus.
+function scanModelKey(){ if(!PROEVE) return 'opus'; try{ const k = localStorage.getItem('vino_scan_model'); return SCAN_MODELS[k] ? k : 'opus'; }catch(e){ return 'opus'; } }
+function setScanModel(k){ try{ localStorage.setItem('vino_scan_model', k); }catch(e){} render(); }
+function scanModelPickHtml(){
+  if(!PROEVE) return '';
+  const cur = scanModelKey();
+  return `<div class="scan-model">Model (kun i prøvetilstand): ${Object.entries(SCAN_MODELS).map(([k,m])=>`<button type="button" class="chip-pick ${k===cur?'selected':''}" onclick="setScanModel('${k}')">${m.lbl}</button>`).join('')}</div>`;
+}
 const SCAN_SCHEMA = {
   type: 'object', additionalProperties: false,
   required: ['navn','land','region','appellation','drue1','drue2','aargang','type','vintype','drue_paa_etiketten'],
@@ -2089,7 +2099,7 @@ async function askLabel(img, search){
   const cfg = loadBackendCfg(); if(!cfg) return { err:'no_backend' };
   const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(String(img||'')); if(!m) return { err:'bad_image' };
   const content = [{ type:'image', source:{ type:'base64', media_type:m[1], data:m[2] } }, { type:'text', text: search ? SCAN_PROMPT + '\n\n' + SEARCH_PROMPT : SCAN_PROMPT }];
-  const body = { model: SCAN_MODEL, max_tokens: 8000, fallbacks: 'default', messages: [{ role:'user', content }],
+  const body = { model: SCAN_MODELS[scanModelKey()].id, max_tokens: 8000, fallbacks: 'default', messages: [{ role:'user', content }],
     output_config: search ? { effort:'low' } : { effort:'low', format:{ type:'json_schema', schema: SCAN_SCHEMA } } };
   if(search) body.tools = [{ type:'web_search_20260209', name:'web_search', max_uses:3 }];
   let j;
@@ -2123,7 +2133,7 @@ const SCAN_ERRORS = {
 };
 function scanButtonHtml(){
   if(!ACTIVE || !LABELS.get(ACTIVE.id)) return '';
-  return `<button type="button" class="scan-btn" id="scan-btn" onclick="scanLabel()" ${SCAN_BUSY||SEARCH_BUSY?'disabled':''}>${SCAN_BUSY ? 'Læser etiketten …' : '✨ Læs etiketten og udfyld felterne'}</button>${searchButtonHtml()}`;
+  return scanModelPickHtml() + `<button type="button" class="scan-btn" id="scan-btn" onclick="scanLabel()" ${SCAN_BUSY||SEARCH_BUSY?'disabled':''}>${SCAN_BUSY ? 'Læser etiketten …' : '✨ Læs etiketten og udfyld felterne'}</button>${searchButtonHtml()}`;
 }
 // Offered when the label left something open: the grape was only guessed, or no vintage or name could be read.
 function searchWanted(){
@@ -2148,7 +2158,7 @@ async function searchLabel(){
   const filled = applyScan(j.scan);
   render();
   let src = ''; try{ src = j.scan.kilde ? ' Kilde: ' + new URL(j.scan.kilde).hostname.replace(/^www\./,'') : ''; }catch(e){}
-  showToast((filled.length ? 'Søgningen udfyldte: ' + filled.join(', ') + ' – tjek felterne.' : 'Søgningen fandt ikke mere end etiketten.') + src, 7000);
+  showToast((filled.length ? 'Søgningen udfyldte: ' + filled.join(', ') + ' – tjek felterne.' : 'Søgningen fandt ikke mere end etiketten.') + src + (PROEVE ? ' [' + SCAN_MODELS[scanModelKey()].lbl + ']' : ''), 7000);
 }
 async function scanLabel(){
   if(!ACTIVE || SCAN_BUSY) return;
@@ -2168,7 +2178,8 @@ async function scanLabel(){
   const filled = applyScan(j.scan);
   render();
   const guessed = j.scan.drue_paa_etiketten === false && filled.includes('drue') ? ' Druen står ikke på etiketten og er gættet ud fra appellationen.' : '';
-  showToast(filled.length ? 'Udfyldt: ' + filled.join(', ') + ' – tjek felterne.' + guessed : 'Etiketten gav ingen nye oplysninger – felterne du selv har udfyldt, ændres ikke', guessed ? 6000 : 3500);
+  const by = PROEVE ? ' [' + SCAN_MODELS[scanModelKey()].lbl + ']' : '';
+  showToast(filled.length ? 'Udfyldt: ' + filled.join(', ') + ' – tjek felterne.' + guessed + by : 'Etiketten gav ingen nye oplysninger – felterne du selv har udfyldt, ændres ikke', guessed ? 6000 : 3500);
 }
 // Fields are filled when empty, or when they still hold what an earlier scan of this wine put there
 // (a new photo of another bottle replaces the old scan) — so nothing the host typed is overwritten.

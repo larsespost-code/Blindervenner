@@ -2055,8 +2055,10 @@ const DIAL = { from:[233,224,214], to:[30,70,57], min:0, max:5, step:0.1, major:
    (the API key lives only in the script). The answer fills the fields that are still empty. ---- */
 /* What Claude is asked lives here in the app; the sheet's script only adds the key and passes it on. */
 const SCAN_MODELS = { opus:{ id:'claude-opus-5-5', lbl:'Opus' }, sonnet:{ id:'claude-sonnet-5-5', lbl:'Sonnet' } };
-// Only the test mode can switch model (to compare); real evenings always use Opus.
-function scanModelKey(){ if(!PROEVE) return 'opus'; try{ const k = localStorage.getItem('vino_scan_model'); return SCAN_MODELS[k] ? k : 'opus'; }catch(e){ return 'opus'; } }
+// Sonnet reads labels and searches as well as Opus for this job, at a fraction of the price (tested Dec 2026).
+// Only the test mode can switch model, to compare; real evenings always use the default.
+const SCAN_MODEL_DEFAULT = 'sonnet';
+function scanModelKey(){ if(!PROEVE) return SCAN_MODEL_DEFAULT; try{ const k = localStorage.getItem('vino_scan_model'); return SCAN_MODELS[k] ? k : SCAN_MODEL_DEFAULT; }catch(e){ return SCAN_MODEL_DEFAULT; } }
 function setScanModel(k){ try{ localStorage.setItem('vino_scan_model', k); }catch(e){} render(); }
 function scanModelPickHtml(){
   if(!PROEVE) return '';
